@@ -1,0 +1,91 @@
+# TMT Route Create — creates routes from tmt-scenarios.csv filtered by today's day.
+# Runs automatically at 08:45 UTC Mon–Fri, or trigger manually.
+
+name: TMT Route Create
+
+on:
+  workflow_dispatch:
+    inputs:
+      environment:
+        type: choice
+        options: ['qa1', 'uat1']
+        default: 'uat1'
+        description: 'Target environment'
+  schedule:
+    - cron: '45 08 * * 1-5'
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout this repo (for CSV)
+        uses: actions/checkout@v4
+
+      - name: Checkout dops-tablet-route-simulator
+        uses: actions/checkout@v4
+        with:
+          repository: RepublicServicesRepository/dops-tablet-route-simulator
+          token: ${{ secrets.DOPS_PAT }}
+          path: dops
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20.18.0
+
+      - name: Install Node Packages
+        working-directory: dops
+        run: npm ci
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.DOPS_PAT }}
+
+      - name: Run Route Create
+        working-directory: dops
+        env:
+          FILE: ${{ github.workspace }}/scenarios/tmt-scenarios.csv
+          ECTO_ROUTES_V1_URL: ${{ secrets.ECTO_ROUTES_V1_URL }}
+          ECTO_ROUTES_V1_API_KEY: ${{ secrets.ECTO_ROUTES_V1_API_KEY }}
+          ECTO_ROUTES_V1_AUTHORIZATION: ${{ secrets.ECTO_ROUTES_V1_AUTHORIZATION }}
+          ECTO_ROUTES_V2_URL: ${{ secrets.ECTO_ROUTES_V2_URL }}
+          ECTO_ROUTES_V2_API_KEY: ${{ secrets.ECTO_ROUTES_V2_API_KEY }}
+          ECTO_ROUTES_V2_AUTHORIZATION: ${{ secrets.ECTO_ROUTES_V2_AUTHORIZATION }}
+          ECTO_EVENTS_V1_URL: ${{ secrets.ECTO_EVENTS_V1_URL }}
+          ECTO_EVENTS_V1_API_KEY: ${{ secrets.ECTO_EVENTS_V1_API_KEY }}
+          ECTO_EVENTS_V1_AUTHORIZATION: ${{ secrets.ECTO_EVENTS_V1_AUTHORIZATION }}
+          ECTO_MEDIA_V1_URL: ${{ secrets.ECTO_MEDIA_V1_URL }}
+          ECTO_MEDIA_V1_API_KEY: ${{ secrets.ECTO_MEDIA_V1_API_KEY }}
+          ECTO_MEDIA_V1_AUTHORIZATION: ${{ secrets.ECTO_MEDIA_V1_AUTHORIZATION }}
+          ECTO_ACCOUNTS_URL: ${{ secrets.ECTO_ACCOUNTS_URL }}
+          ECTO_ACCOUNTS_API_KEY: ${{ secrets.ECTO_ACCOUNTS_API_KEY }}
+          ECTO_ACCOUNTS_AUTHORIZATION: ${{ secrets.ECTO_ACCOUNTS_AUTHORIZATION }}
+        run: |
+          # Ensure file ends with newline
+          if [[ $(tail -c1 "${FILE}") != $'\n' ]]; then
+            echo >> "${FILE}"
+          fi
+
+          # Get today's short weekday in uppercase e.g. MON, TUE
+          dayOfWeek=$(date +%a | tr '[:lower:]' '[:upper:]')
+          echo "Today is: ${dayOfWeek}"
+
+          tail -n +2 "${FILE}" | while read -r line; do
+
+            # Skip comments and blank lines
+            [[ ${line:0:1} == "#" ]] && continue
+            [[ "${line}" =~ ^[[:space:]]*$ ]] && continue
+
+            division=$(echo "${line}"    | awk -F, '{print $1}')
+            routeNumber=$(echo "${line}" | awk -F, '{print $2}')
+            day=$(echo "${line}"         | awk -F, '{print $5}')
+
+            if [[ "${day}" == "DAILY" || "${day}" == "${dayOfWeek}" ]]; then
+              echo "Creating route: division=${division} route=${routeNumber}"
+              node ecto create-route \
+                --source=gha \
+                --division="${division}" \
+                --route-number="${routeNumber}" \
+                --routeFormat=R
+            fi
+
+          done

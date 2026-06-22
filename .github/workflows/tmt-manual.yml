@@ -1,0 +1,113 @@
+# TMT Manual — trigger a single route on demand with full control.
+
+name: TMT Manual
+
+on:
+  workflow_dispatch:
+    inputs:
+      environment:
+        type: choice
+        options: ['qa1', 'uat1']
+        default: 'qa1'
+        description: 'Target environment'
+      division:
+        required: true
+        type: string
+        description: 'Division: typically a 3 digit number'
+      route:
+        required: true
+        type: string
+        description: 'Route number: typically a 4 digit number'
+      route-date:
+        required: true
+        type: string
+        description: 'Route date: in the format YYYY-MM-DD'
+      delay:
+        type: choice
+        options: ['none', '2', '4', '6', 'D', 'T', 'B', 'W']
+        default: 'none'
+        description: 'Delay flag (none | 2/4/6 = hours | D=generic | T=tomorrow | B=behind | W=weather)'
+      close-route:
+        type: boolean
+        default: false
+        description: 'Close the route after running?'
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout dops-tablet-route-simulator
+        uses: actions/checkout@v4
+        with:
+          repository: RepublicServicesRepository/dops-tablet-route-simulator
+          token: ${{ secrets.DOPS_PAT }}
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20.18.0
+
+      - name: Install Node Packages
+        run: npm ci
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.DOPS_PAT }}
+
+      - name: Create Route
+        env:
+          ECTO_ROUTES_V1_URL: ${{ secrets.ECTO_ROUTES_V1_URL }}
+          ECTO_ROUTES_V1_API_KEY: ${{ secrets.ECTO_ROUTES_V1_API_KEY }}
+          ECTO_ROUTES_V1_AUTHORIZATION: ${{ secrets.ECTO_ROUTES_V1_AUTHORIZATION }}
+          ECTO_ROUTES_V2_URL: ${{ secrets.ECTO_ROUTES_V2_URL }}
+          ECTO_ROUTES_V2_API_KEY: ${{ secrets.ECTO_ROUTES_V2_API_KEY }}
+          ECTO_ROUTES_V2_AUTHORIZATION: ${{ secrets.ECTO_ROUTES_V2_AUTHORIZATION }}
+          ECTO_EVENTS_V1_URL: ${{ secrets.ECTO_EVENTS_V1_URL }}
+          ECTO_EVENTS_V1_API_KEY: ${{ secrets.ECTO_EVENTS_V1_API_KEY }}
+          ECTO_EVENTS_V1_AUTHORIZATION: ${{ secrets.ECTO_EVENTS_V1_AUTHORIZATION }}
+          ECTO_MEDIA_V1_URL: ${{ secrets.ECTO_MEDIA_V1_URL }}
+          ECTO_MEDIA_V1_API_KEY: ${{ secrets.ECTO_MEDIA_V1_API_KEY }}
+          ECTO_MEDIA_V1_AUTHORIZATION: ${{ secrets.ECTO_MEDIA_V1_AUTHORIZATION }}
+          ECTO_ACCOUNTS_URL: ${{ secrets.ECTO_ACCOUNTS_URL }}
+          ECTO_ACCOUNTS_API_KEY: ${{ secrets.ECTO_ACCOUNTS_API_KEY }}
+          ECTO_ACCOUNTS_AUTHORIZATION: ${{ secrets.ECTO_ACCOUNTS_AUTHORIZATION }}
+        run: |
+          node ecto create-route \
+            --source=gha \
+            --division=${{ inputs.division }} \
+            --route-number=${{ inputs.route }} \
+            --route-date=${{ inputs.route-date }} \
+            --routeFormat=R
+
+      - name: Run Scenario
+        env:
+          ECTO_ROUTES_V1_URL: ${{ secrets.ECTO_ROUTES_V1_URL }}
+          ECTO_ROUTES_V1_API_KEY: ${{ secrets.ECTO_ROUTES_V1_API_KEY }}
+          ECTO_ROUTES_V1_AUTHORIZATION: ${{ secrets.ECTO_ROUTES_V1_AUTHORIZATION }}
+          ECTO_ROUTES_V2_URL: ${{ secrets.ECTO_ROUTES_V2_URL }}
+          ECTO_ROUTES_V2_API_KEY: ${{ secrets.ECTO_ROUTES_V2_API_KEY }}
+          ECTO_ROUTES_V2_AUTHORIZATION: ${{ secrets.ECTO_ROUTES_V2_AUTHORIZATION }}
+          ECTO_EVENTS_V1_URL: ${{ secrets.ECTO_EVENTS_V1_URL }}
+          ECTO_EVENTS_V1_API_KEY: ${{ secrets.ECTO_EVENTS_V1_API_KEY }}
+          ECTO_EVENTS_V1_AUTHORIZATION: ${{ secrets.ECTO_EVENTS_V1_AUTHORIZATION }}
+          ECTO_MEDIA_V1_URL: ${{ secrets.ECTO_MEDIA_V1_URL }}
+          ECTO_MEDIA_V1_API_KEY: ${{ secrets.ECTO_MEDIA_V1_API_KEY }}
+          ECTO_MEDIA_V1_AUTHORIZATION: ${{ secrets.ECTO_MEDIA_V1_AUTHORIZATION }}
+          ECTO_ACCOUNTS_URL: ${{ secrets.ECTO_ACCOUNTS_URL }}
+          ECTO_ACCOUNTS_API_KEY: ${{ secrets.ECTO_ACCOUNTS_API_KEY }}
+          ECTO_ACCOUNTS_AUTHORIZATION: ${{ secrets.ECTO_ACCOUNTS_AUTHORIZATION }}
+        run: |
+          script="node ecto run ./scenarios/residential-basic.js \
+            --source=gha \
+            --division=${{ inputs.division }} \
+            --route-number=${{ inputs.route }} \
+            --route-date=${{ inputs.route-date }}"
+
+          if [[ "${{ inputs.delay }}" != "none" ]]; then
+            script="${script} --delay-flag=${{ inputs.delay }}"
+          fi
+
+          if [[ "${{ inputs.close-route }}" == "true" ]]; then
+            script="${script} --close-route"
+          fi
+
+          $script
